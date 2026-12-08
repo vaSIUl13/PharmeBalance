@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
     const api = process.env.NEST_API_ORIGIN ?? "http://127.0.0.1:3001";
     return [
       { source: "/api/v1/:path*", destination: api + "/api/v1/:path*" },
-      ...(process.env.NODE_ENV !== "production" ? [
+      ...(process.env.NODE_ENV !== "production" || process.env.NEXT_LOCAL_SWAGGER === "1" ? [
         { source: "/docs/:path*", destination: api + "/docs/:path*" },
         { source: "/openapi.json", destination: api + "/openapi.json" },
       ] : []),

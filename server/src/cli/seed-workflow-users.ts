@@ -11,7 +11,8 @@ const people = [
 async function main() {
   const database = new URL(process.env.DEMO_DATABASE_URL ?? '');
   const password = process.env.DEMO_USER_PASSWORD;
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(database.hostname) || !database.pathname.endsWith('_demo')) {
+  const localCompose = process.env.PHARMABALANCE_LOCAL_COMPOSE === 'true' && process.env.NODE_ENV === 'development' && database.hostname === 'postgres';
+  if ((!localCompose && !['127.0.0.1', 'localhost', '[::1]'].includes(database.hostname)) || !database.pathname.endsWith('_demo')) {
     throw Error('Use a local _demo database');
   }
   if (!password || password.length < 12) throw Error('Set DEMO_USER_PASSWORD with at least 12 characters');

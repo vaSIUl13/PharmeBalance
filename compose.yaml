@@ -1,0 +1,117 @@
+name: pharmabalance
+
+x-server-environment: &server-environment
+  NODE_ENV: development
+  PHARMABALANCE_LOCAL_COMPOSE: "true"
+  DATABASE_URL: &database-url postgresql://pharmabalance:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-pharmabalance_demo}?schema=public
+  DEMO_DATABASE_URL: *database-url
+  REDIS_URL: redis://redis:6379
+  AUTH_ORIGIN: http://localhost:${WEB_PORT:-3100}
+  DEMO_REPORT_DIR: /app/reports
+
+x-backend: &backend
+  image: pharmabalance-server:local
+  env_file: .env
+  environment: *server-environment
+  init: true
+  restart: unless-stopped
+  volumes:
+    - reports:/app/reports
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: pharmabalance
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-pharmabalance_demo}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8125}:8025"
+    volumes:
+      - mail:/data
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: ./server
+      target: migrations
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    build:
+      context: ./server
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/api/v1/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  worker:
+    <<: *backend
+    pull_policy: never
+    command: [node, dist/modules/forecasts/worker.js, --watch]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./client
+      args:
+        NEXT_LOCAL_SWAGGER: "1"
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3100}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  redis:
+  reports:
+  mail:
