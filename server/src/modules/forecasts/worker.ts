@@ -5,7 +5,7 @@ import { validDate } from '../imports/import-file';
 import { runForecastPipeline } from './forecast-pipeline';
 import { dayMs } from './forecast-model';
 import { loadForecastPolicy } from './forecast-policy';
-import { closeDemoDay, isDemoDatabase, refreshDemoForecast } from '../demo-day/demo-close';
+import { closeDemoDay, isDemoDatabase, latestDemoDay, refreshDemoForecast } from '../demo-day/demo-close';
 import { closedThrough, dayString } from '../demo-day/demo-report';
 import { ForecastMetrics, listenForecastMetrics } from './forecast-metrics';
 import { forecastSlot, untilNextForecastSlot } from './forecast-schedule';
@@ -38,7 +38,7 @@ async function main() {
       const started = performance.now();
       try {
         const day = await runCycle();
-        telemetry.succeeded((performance.now() - started) / 1000, day);
+        if (day) telemetry.succeeded((performance.now() - started) / 1000, day);
       } catch (error) {
         telemetry.failed((performance.now() - started) / 1000);
         if (!values.watch) throw error;
@@ -56,6 +56,10 @@ async function main() {
       return day;
     }
 
+    if (values.watch && !await latestDemoDay(db)) {
+      console.log(JSON.stringify({ synthetic, status: 'waiting-for-demo-seed' }));
+      return;
+    }
     const now = new Date();
     const slot = values.watch && (process.env.DEMO_INTRADAY_RISKS ?? process.env.DEMO_AUTO_CLOSE) === 'true'
       ? forecastSlot(now) : undefined;
